@@ -2,6 +2,7 @@
 // read them, then match what it read to the exact card in the TCGdex list.
 //   Quick scan  – one card, Claude Haiku 5.5: what is it, what's it worth, add it.
 //   Catalogue   – a binder page of up to 16 cards, Claude Sonnet 5.5: save them all as "my card".
+//   Pack check  – the cards from a booster pack laid out on a table (same careful reader): which do I need?
 
 import { html, useState, useRef, useMemo } from '../vendor/preact-htm.js';
 import { POKEDEX, BY_DEX, SETS, pad, CAT_FOR_LANG, intlCardsFor } from './data.js';
@@ -14,6 +15,7 @@ import { openSheet, toast, CardImage, LangPicker, LangBadge, RarityChip, CardDet
 import { VerdictBanner } from './verdict.js';
 import { BinderSpot } from './binder.js';
 import { TradeCheck } from './trade.js';
+import { PackResult } from './pack.js';
 
 // ---------- Talking to the scanner ----------
 
@@ -23,7 +25,7 @@ export function scannerUrl(settings) {
   return `https://upgradex-scanner${IS_TEST ? '-test' : ''}.${SCANNER_SUBDOMAIN}.workers.dev`;
 }
 
-export const MAX_EDGE = { quick: 1568, catalog: 2576 };
+export const MAX_EDGE = { quick: 1568, catalog: 2576, pack: 2576 };
 
 // Cards per page from the first binder in Settings → Binders (tells the scanner the grid layout).
 function binderPockets(settings) {
@@ -155,18 +157,24 @@ export function ScanScreen() {
   const ready = !!(scannerUrl(settings) && settings.scannerPass);
   const pocketsLabel = binderPockets(settings) || 16;
   const [state, setState] = useState({ phase: 'idle' });
-  const inputs = { quick: useRef(null), catalog: useRef(null), quickGallery: useRef(null), catalogGallery: useRef(null) };
+  const inputs = { quick: useRef(null), catalog: useRef(null), pack: useRef(null), quickGallery: useRef(null), catalogGallery: useRef(null), packGallery: useRef(null) };
 
   const run = async (mode, file) => {
     if (!file) return;
-    setState({ phase: 'working', mode });
+    // "Scan more cards" in a pack check adds to the list that's already showing.
+    const adding = mode === 'pack' && state.phase === 'pack';
+    if (adding) setState((s) => ({ ...s, busy: true, message: '' }));
+    else setState({ phase: 'working', mode });
     try {
       const img = await shrink(file, MAX_EDGE[mode]);
-      const res = await callScanner(settings, { mode, image: img.base64, pockets: binderPockets(settings) });
+      // A pack check uses the careful binder-page reader; the cards are just on a table instead of in pockets.
+      const res = await callScanner(settings, mode === 'pack' ? { mode: 'catalog', image: img.base64 } : { mode, image: img.base64, pockets: binderPockets(settings) });
       const matches = await Promise.all((res.cards || []).map(matchDetection));
-      setState({ phase: mode, preview: img.preview, matches, key: Date.now() });
+      if (adding) setState((s) => ({ ...s, busy: false, matches: [...s.matches, ...matches] }));
+      else setState({ phase: mode, preview: img.preview, matches, key: Date.now() });
     } catch (e) {
-      setState({ phase: 'error', mode, message: e.message || String(e) });
+      if (adding) setState((s) => ({ ...s, busy: false, message: e.message || String(e) }));
+      else setState({ phase: 'error', mode, message: e.message || String(e) });
     }
   };
 
@@ -177,7 +185,7 @@ export function ScanScreen() {
 
   return html`<div class="pad narrow">
     <h1>Scan</h1>
-    ${fileInput('quick', false)}${fileInput('quick', true)}${fileInput('catalog', false)}${fileInput('catalog', true)}
+    ${fileInput('quick', false)}${fileInput('quick', true)}${fileInput('catalog', false)}${fileInput('catalog', true)}${fileInput('pack', false)}${fileInput('pack', true)}
 
     ${!ready && html`<div class="callout">
       <b>The scanner isn't set up yet.</b> It needs a small one-off setup by a grown-up — see <a href="#/settings">Settings → Scanner</a>.
@@ -190,6 +198,14 @@ export function ScanScreen() {
         <div class="row-wrap">
           <button class="btn primary" disabled=${!ready} onClick=${() => pick('quick')}><${Icon} name="camera" /> Scan a card</button>
           <button class="btn" disabled=${!ready} onClick=${() => pick('quick', true)}>Choose photo</button>
+        </div>
+      </section>
+      <section class="scan-mode">
+        <h2>Opened a pack?</h2>
+        <p class="muted small">Lay all the cards out side by side and take one photo. The app tells you which ones you need – new Pokémon, upgrades and wish-list cards – and which are spares for your swaps.</p>
+        <div class="row-wrap">
+          <button class="btn primary" disabled=${!ready} onClick=${() => pick('pack')}><${Icon} name="camera" /> Check a pack</button>
+          <button class="btn" disabled=${!ready} onClick=${() => pick('pack', true)}>Choose photo</button>
         </div>
       </section>
       <section class="scan-mode">
@@ -214,13 +230,19 @@ export function ScanScreen() {
 
     ${state.phase === 'working' && html`<div class="scan-working">
       <img class="scan-gif" src="icons/loading-charmander.gif" alt="" width="348" height="231" />
-      <p>${state.mode === 'quick' ? 'Reading the card…' : 'Reading the page… this takes a few seconds'}</p>
+      <p>${state.mode === 'quick' ? 'Reading the card…' : state.mode === 'pack' ? 'Reading your cards… this takes a few seconds' : 'Reading the page… this takes a few seconds'}</p>
     </div>`}
 
     ${state.phase === 'trade' && html`<${TradeCheck} ready=${ready} onDone=${() => setState({ phase: 'idle' })} />`}
 
     ${state.phase === 'quick' && html`<${QuickResult} key=${state.key} matches=${state.matches} preview=${state.preview}
       onAgain=${() => pick('quick')} onDone=${() => setState({ phase: 'idle' })} />`}
+
+    ${state.phase === 'pack' && html`
+      ${state.busy && html`<div class="scan-working small"><img class="scan-gif" src="icons/loading-charmander.gif" alt="" width="174" height="116" /><p>Reading the extra cards…</p></div>`}
+      ${state.message && html`<p class="error">${state.message}</p>`}
+      <${PackResult} key=${state.key} matches=${state.matches} preview=${state.preview}
+        onMore=${() => pick('pack')} onDone=${() => setState({ phase: 'idle' })} />`}
 
     ${state.phase === 'catalog' && html`<${CatalogResult} key=${state.key} matches=${state.matches} preview=${state.preview}
       onAgain=${() => pick('catalog')} onDone=${() => setState({ phase: 'idle' })} />`}

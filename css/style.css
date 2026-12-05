@@ -538,3 +538,19 @@ a.binder-spot { display: block; color: var(--text); text-decoration: none; }
 .value-chart .tick { fill: var(--muted); font-size: 12px; }
 .chart-tip { min-height: 1.4em; text-align: center; }
 .pocket.filled .pocket-empty { border: 2px solid var(--border); border-radius: 6px; background: var(--surface); }
+
+/* Pack check */
+.pack-hero { display: flex; gap: 12px; align-items: center; margin: 8px 0 4px; }
+.pack-hero .scan-preview { width: 96px; flex: none; }
+.pack-headline { font-size: 1.3rem; font-weight: 800; }
+.pack-result h2 { margin-top: 18px; }
+.pack-row { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); padding: 8px 10px; margin: 8px 0; border-left: 4px solid transparent; }
+.pack-row.need { border-left-color: var(--success); }
+.pack-row.done { opacity: .75; }
+.pack-main { display: flex; gap: 12px; align-items: center; }
+.pack-main .thumb { width: 60px; flex: none; border-radius: 6px; }
+.pack-main .verdict-chip { white-space: normal; }
+.pack-price { flex: none; text-align: right; }
+.pack-actions { margin-top: 8px; }
+.pack-done { margin-top: 6px; color: var(--success); font-weight: 700; }
+.pack-cands { margin-top: 8px; }
